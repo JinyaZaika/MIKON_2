@@ -1,0 +1,868 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WattWise - Smart Energy Monitoring</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+<style>
+* { box-sizing:border-box; }
+body {
+  margin:0; padding:20px;
+  font-family:Arial,sans-serif;
+  background:#f3f6fb; color:#1e293b;
+}
+.container { max-width:1150px; margin:auto; }
+header {
+  display:flex; justify-content:space-between;
+  align-items:center; flex-wrap:wrap; gap:12px;
+}
+h1 { color:#123b66; margin:0; }
+h2 { color:#123b66; font-size:19px; margin:25px 0 12px; }
+.subtitle { color:#64748b; font-size:13px; }
+.status {
+  background:#fee2e2; color:#991b1b;
+  padding:9px 14px; border-radius:20px;
+  font-size:12px; font-weight:bold;
+}
+.status.online { background:#dcfce7; color:#166534; }
+.grid {
+  display:grid; grid-template-columns:repeat(4,1fr);
+  gap:14px;
+}
+.card {
+  background:white; padding:18px;
+  border-radius:13px; border:1px solid #e2e8f0;
+  box-shadow:0 3px 12px rgba(0,0,0,.04);
+}
+.label { color:#64748b; font-size:13px; margin-bottom:9px; }
+.value { color:#123b66; font-size:26px; font-weight:bold; }
+.unit { color:#64748b; font-size:12px; margin-top:5px; }
+
+.alert {
+  margin-top:18px; padding:15px;
+  border-radius:12px; background:#f0fdf4;
+  border:1px solid #bbf7d0;
+  display:flex; gap:12px;
+}
+.alert.warning { background:#fffbeb; border-color:#fcd34d; }
+.alert.danger { background:#fef2f2; border-color:#fca5a5; }
+.alert-icon { font-size:23px; }
+.alert-title { font-weight:bold; margin-bottom:5px; }
+.alert-message { font-size:13px; color:#475569; line-height:1.5; }
+
+button {
+  border:0; border-radius:8px; padding:10px 14px;
+  background:#2474bd; color:white;
+  font-weight:bold; cursor:pointer;
+}
+button.secondary { background:#e8eef6; color:#123b66; }
+.actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.small { color:#64748b; font-size:12px; line-height:1.5; }
+
+.settings {
+  display:grid; grid-template-columns:repeat(3,1fr);
+  gap:14px;
+}
+label {
+  display:block; font-size:12px; font-weight:bold;
+  margin:10px 0 6px; color:#475569;
+}
+input {
+  width:100%; padding:10px;
+  border:1px solid #cbd5e1; border-radius:8px;
+}
+.setting-card button { width:100%; margin-top:12px; }
+
+.progress {
+  height:12px; background:#e8edf4;
+  border-radius:20px; overflow:hidden; margin:12px 0;
+}
+.bar { height:100%; width:0%; background:#16a36a; }
+.bar.warn { background:#d69e2e; }
+.bar.danger { background:#dc4444; }
+
+canvas { width:100%; height:260px; display:block; }
+.log-item {
+  padding:10px 0; border-bottom:1px solid #e2e8f0;
+  display:flex; justify-content:space-between;
+  flex-wrap:wrap; gap:10px; font-size:13px;
+}
+.log-time { color:#64748b; font-size:11px; }
+.note { color:#64748b; font-size:11px; line-height:1.5; margin-top:12px; }
+
+@media(max-width:800px) {
+  .grid { grid-template-columns:repeat(2,1fr); }
+  .settings { grid-template-columns:1fr; }
+}
+@media(max-width:450px) {
+  body { padding:12px; }
+  .value { font-size:22px; }
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<header>
+  <div>
+    <h1>⚡ WattWise</h1>
+    <p class="subtitle">
+      Pemantauan dan Analisis Konsumsi Energi Rumah Tangga
+    </p>
+  </div>
+  <div id="mqttStatus" class="status">
+    MQTT: MENGHUBUNGKAN...
+  </div>
+</header>
+
+<h2>Pemantauan Real-time</h2>
+
+<section class="grid">
+  <div class="card">
+    <div class="label">Daya Total</div>
+    <div class="value" id="power">—</div>
+    <div class="unit">Watt</div>
+  </div>
+
+  <div class="card">
+    <div class="label">Tegangan</div>
+    <div class="value" id="voltage">—</div>
+    <div class="unit">Volt</div>
+  </div>
+
+  <div class="card">
+    <div class="label">Arus Total</div>
+    <div class="value" id="current">—</div>
+    <div class="unit">Ampere</div>
+  </div>
+
+  <div class="card">
+    <div class="label">Energi Bulan Ini</div>
+    <div class="value" id="energy">0.000</div>
+    <div class="unit">kWh</div>
+  </div>
+</section>
+
+<h2>Deteksi dan Peringatan</h2>
+
+<div id="alertBanner" class="alert">
+  <div class="alert-icon" id="alertIcon">✓</div>
+  <div>
+    <div class="alert-title" id="alertTitle">
+      Status penggunaan normal
+    </div>
+    <div class="alert-message" id="alertMessage">
+      Menunggu data dari ESP32.
+    </div>
+  </div>
+</div>
+
+<div class="actions" style="margin-top:12px">
+  <button id="notificationButton" class="secondary">
+    Aktifkan notifikasi browser
+  </button>
+  <span id="notificationStatus" class="small">
+    Notifikasi belum diaktifkan.
+  </span>
+</div>
+
+<h2>Pengelolaan Anggaran</h2>
+
+<section class="grid">
+  <div class="card">
+    <div class="label">Estimasi Biaya</div>
+    <div class="value" id="cost">Rp0</div>
+    <div class="unit">Bulan ini</div>
+  </div>
+
+  <div class="card">
+    <div class="label">Sisa Anggaran</div>
+    <div class="value" id="remaining">Rp150.000</div>
+    <div class="unit">Bulan ini</div>
+  </div>
+
+  <div class="card">
+    <div class="label">Penggunaan Anggaran</div>
+    <div class="value" id="budgetPercent">0%</div>
+    <div class="unit" id="budgetState">Normal</div>
+  </div>
+
+  <div class="card">
+    <div class="label">Batas Daya</div>
+    <div class="value" id="limitDisplay">1200 W</div>
+    <div class="unit">Ambang peringatan</div>
+  </div>
+</section>
+
+<h2>Pengaturan Sistem</h2>
+
+<section class="settings">
+
+  <div class="card setting-card">
+    <strong>Pengaturan Anggaran</strong>
+
+    <label for="budgetInput">Anggaran bulanan (Rp)</label>
+    <input id="budgetInput" type="number" value="150000">
+
+    <label for="tariffInput">Tarif listrik (Rp/kWh)</label>
+    <input id="tariffInput" type="number" value="1500">
+
+    <button onclick="saveBudgetSettings()">
+      Simpan Anggaran
+    </button>
+  </div>
+
+  <div class="card setting-card">
+    <strong>Pengaturan Deteksi Daya</strong>
+
+    <label for="limitInput">Batas daya total (W)</label>
+    <input id="limitInput" type="number"
+           min="100" max="2000" value="1200">
+
+    <p class="small">
+      ESP32 mengirim peringatan saat daya mencapai batas ini.
+    </p>
+
+    <button onclick="savePowerLimit()">
+      Simpan Batas Daya
+    </button>
+  </div>
+
+  <div class="card">
+    <strong>Aturan Deteksi Lonjakan</strong>
+    <div class="value" style="margin-top:12px">+400 W</div>
+    <p class="small">
+      Sistem mendeteksi kenaikan minimal 400 W
+      dalam satu interval pembacaan, ketika daya
+      terbaru minimal 500 W.
+    </p>
+  </div>
+
+</section>
+
+<div class="card" style="margin-top:14px">
+  <strong>Kemajuan Anggaran</strong>
+  <div class="progress">
+    <div id="budgetBar" class="bar"></div>
+  </div>
+  <div class="small" id="budgetDetail">Rp0 dari Rp150.000</div>
+  <p class="small" id="budgetNotice"></p>
+</div>
+
+<h2>Analisis Konsumsi Historis</h2>
+
+<div class="card">
+  <div class="small">
+    Grafik riwayat perubahan daya total
+  </div>
+
+  <canvas id="powerChart"></canvas>
+
+  <p class="small">
+    Rata-rata: <strong id="averagePower">0 W</strong>
+    &nbsp; | &nbsp;
+    Puncak: <strong id="peakPower">0 W</strong>
+    &nbsp; | &nbsp;
+    Sampel: <strong id="sampleCount">0</strong>
+  </p>
+
+  <p class="note">
+    Data historis demonstrasi disimpan pada browser.
+    Produk asli akan menggunakan database agar riwayat
+    dapat diakses dari perangkat berbeda.
+  </p>
+</div>
+
+<h2>Riwayat Peringatan</h2>
+
+<div class="card" id="alertLog">
+  <div class="small">Belum ada peringatan.</div>
+</div>
+
+<p class="note">
+  Mode UAS: potensiometer menyimulasikan daya total rumah.
+  Tegangan simulasi 220 V. Satu detik nyata dihitung sebagai
+  satu menit waktu simulasi. Nilai bukan hasil pengukuran PLN.
+</p>
+
+<footer>WattWise - IoT Smart Energy Monitoring</footer>
+
+</div>
+
+<script>
+
+// ========================================
+// MQTT - SAMA DENGAN SKETCH ESP32
+// ========================================
+
+const MQTT_BROKER =
+  "wss://test.mosquitto.org:8081";
+
+const TOPIC_BASE =
+  "MIKON_2";
+
+const TELEMETRY_TOPIC =
+  TOPIC_BASE + "/telemetry";
+
+const LIMIT_TOPIC =
+  TOPIC_BASE + "/cmd/limit";
+
+const $ = id => document.getElementById(id);
+
+// ========================================
+// PENYIMPANAN BROWSER
+// ========================================
+
+const HISTORY_KEY = "ww_history_v2";
+const BUDGET_KEY = "ww_budget_v2";
+const TARIFF_KEY = "ww_tariff_v2";
+const LIMIT_KEY = "ww_limit_v2";
+
+let budget =
+  Number(localStorage.getItem(BUDGET_KEY) || 150000);
+
+let tariff =
+  Number(localStorage.getItem(TARIFF_KEY) || 1500);
+
+let powerLimit =
+  Number(localStorage.getItem(LIMIT_KEY) || 1200);
+
+let historyData = [];
+
+try {
+  historyData = JSON.parse(
+    localStorage.getItem(HISTORY_KEY) || "[]"
+  );
+  if (!Array.isArray(historyData)) historyData = [];
+} catch(e) {
+  historyData = [];
+}
+
+function getMonthKey() {
+  const d = new Date();
+  return d.getFullYear() + "-" +
+    String(d.getMonth() + 1).padStart(2, "0");
+}
+
+let monthKey = getMonthKey();
+
+let monthlyEnergy = Number(
+  localStorage.getItem("ww_energy_" + monthKey) || 0
+);
+
+let lastDeviceEnergy = null;
+let lastHistoryTime = 0;
+let lastAlertId = null;
+
+// ========================================
+// FORMAT RUPIAH
+// ========================================
+
+function rupiah(value) {
+  return "Rp" +
+    Math.max(0, value).toLocaleString("id-ID", {
+      maximumFractionDigits: 0
+    });
+}
+
+// ========================================
+// MQTT CONNECT
+// ========================================
+
+const client = mqtt.connect(MQTT_BROKER, {
+  clientId:
+    "WattWise_" + Math.random().toString(16).slice(2, 10),
+  clean: true,
+  connectTimeout: 10000,
+  reconnectPeriod: 3000
+});
+
+client.on("connect", function() {
+  $("mqttStatus").textContent = "MQTT: TERHUBUNG";
+  $("mqttStatus").className = "status online";
+
+  client.subscribe(TELEMETRY_TOPIC);
+
+  // Kirim batas daya tersimpan ke ESP32
+  client.publish(LIMIT_TOPIC, String(powerLimit));
+});
+
+client.on("reconnect", function() {
+  $("mqttStatus").textContent = "MQTT: MENGHUBUNGKAN ULANG";
+  $("mqttStatus").className = "status";
+});
+
+client.on("offline", function() {
+  $("mqttStatus").textContent = "MQTT: TERPUTUS";
+  $("mqttStatus").className = "status";
+});
+
+client.on("error", function(error) {
+  console.log("MQTT error:", error);
+});
+
+// ========================================
+// PENGATURAN ANGgaran
+// ========================================
+
+function loadSettings() {
+  $("budgetInput").value = budget;
+  $("tariffInput").value = tariff;
+  $("limitInput").value = powerLimit;
+  $("limitDisplay").textContent = powerLimit + " W";
+}
+
+function saveBudgetSettings() {
+  const newBudget = Number($("budgetInput").value);
+  const newTariff = Number($("tariffInput").value);
+
+  if (newBudget <= 0 || newTariff <= 0) {
+    alert("Masukkan nilai yang valid.");
+    return;
+  }
+
+  budget = newBudget;
+  tariff = newTariff;
+
+  localStorage.setItem(BUDGET_KEY, budget);
+  localStorage.setItem(TARIFF_KEY, tariff);
+
+  updateBudget();
+
+  alert("Pengaturan anggaran tersimpan.");
+}
+
+function savePowerLimit() {
+  const newLimit = Number($("limitInput").value);
+
+  if (newLimit < 100 || newLimit > 2000) {
+    alert("Batas daya harus antara 100 sampai 2000 W.");
+    return;
+  }
+
+  powerLimit = newLimit;
+
+  localStorage.setItem(LIMIT_KEY, powerLimit);
+
+  $("limitDisplay").textContent = powerLimit + " W";
+
+  if (!client.connected) {
+    alert("MQTT belum terhubung. Batas akan dikirim saat tersambung.");
+    return;
+  }
+
+  client.publish(LIMIT_TOPIC, String(powerLimit));
+
+  alert("Batas daya dikirim ke ESP32.");
+}
+
+// ========================================
+// HITUNG ENERGI BULANAN
+// ========================================
+
+function updateEnergy(deviceEnergy) {
+  const currentMonth = getMonthKey();
+
+  if (currentMonth !== monthKey) {
+    monthKey = currentMonth;
+    monthlyEnergy = Number(
+      localStorage.getItem("ww_energy_" + monthKey) || 0
+    );
+    lastDeviceEnergy = null;
+  }
+
+  if (lastDeviceEnergy === null) {
+    lastDeviceEnergy = deviceEnergy;
+    return;
+  }
+
+  const delta = deviceEnergy - lastDeviceEnergy;
+
+  // Jika ESP32 restart, penghitung energi kembali ke nol.
+  // Akumulasi browser tetap dipertahankan.
+  if (delta >= 0) {
+    monthlyEnergy += delta;
+
+    localStorage.setItem(
+      "ww_energy_" + monthKey,
+      monthlyEnergy
+    );
+  }
+
+  lastDeviceEnergy = deviceEnergy;
+}
+
+// ========================================
+// HITUNG BIAYA DAN ANGGARAN
+// ========================================
+
+function updateBudget() {
+  const cost = monthlyEnergy * tariff;
+  const remaining = budget - cost;
+  const percent = (cost / budget) * 100;
+
+  $("cost").textContent = rupiah(cost);
+
+  $("remaining").textContent =
+    rupiah(Math.max(0, remaining));
+
+  $("budgetPercent").textContent =
+    percent.toFixed(1) + "%";
+
+  $("budgetDetail").textContent =
+    rupiah(cost) + " dari " + rupiah(budget);
+
+  const bar = $("budgetBar");
+
+  bar.style.width =
+    Math.min(100, percent) + "%";
+
+  if (percent >= 100) {
+    bar.className = "bar danger";
+    $("budgetState").textContent = "Anggaran terlampaui";
+    $("budgetNotice").textContent =
+      "Peringatan: anggaran bulanan telah terlampaui.";
+  } else if (percent >= 80) {
+    bar.className = "bar warn";
+    $("budgetState").textContent = "Mendekati batas anggaran";
+    $("budgetNotice").textContent =
+      "Perhatian: biaya telah mencapai minimal 80% anggaran.";
+  } else {
+    bar.className = "bar";
+    $("budgetState").textContent = "Normal";
+    $("budgetNotice").textContent =
+      "Biaya masih di bawah 80% anggaran.";
+  }
+}
+
+// ========================================
+// NOTIFIKASI BROWSER
+// ========================================
+
+async function enableNotifications() {
+  if (!("Notification" in window)) {
+    $("notificationStatus").textContent =
+      "Browser tidak mendukung notifikasi.";
+    return;
+  }
+
+  try {
+    const permission =
+      await Notification.requestPermission();
+
+    if (permission === "granted") {
+      $("notificationStatus").textContent =
+        "Notifikasi browser aktif.";
+
+      new Notification("WattWise", {
+        body: "Notifikasi WattWise berhasil diaktifkan."
+      });
+    } else {
+      $("notificationStatus").textContent =
+        "Izin notifikasi belum diberikan.";
+    }
+  } catch(error) {
+    $("notificationStatus").textContent =
+      "Notifikasi sistem tidak tersedia.";
+  }
+}
+
+$("notificationButton").addEventListener(
+  "click",
+  enableNotifications
+);
+
+function showNotification(title, message) {
+  if (
+    !("Notification" in window) ||
+    Notification.permission !== "granted"
+  ) {
+    return;
+  }
+
+  try {
+    new Notification(title, {
+      body: message
+    });
+  } catch(error) {
+    console.log("Notifikasi browser tidak tersedia.");
+  }
+}
+
+// ========================================
+// RIWAYAT PERINGATAN
+// ========================================
+
+function addAlertLog(message, type) {
+  const list = $("alertLog");
+
+  if (list.children.length === 1 &&
+      list.firstElementChild.classList.contains("small")) {
+    list.innerHTML = "";
+  }
+
+  const item = document.createElement("div");
+  item.className = "log-item";
+
+  const text = document.createElement("span");
+  text.textContent = message;
+
+  const time = document.createElement("span");
+  time.className = "log-time";
+
+  time.textContent =
+    new Date().toLocaleTimeString("id-ID") +
+    " - " + type;
+
+  item.append(text, time);
+  list.prepend(item);
+
+  while (list.children.length > 12) {
+    list.lastElementChild.remove();
+  }
+}
+
+// ========================================
+// PROSES ALARM DARI ESP32
+// ========================================
+
+function updateAlarm(data) {
+  const active = Boolean(data.alarmActive);
+  const type = String(data.alarmType || "NONE");
+  const message = String(data.alarmMessage || "");
+
+  const banner = $("alertBanner");
+
+  if (!active) {
+    banner.className = "alert";
+    $("alertIcon").textContent = "✓";
+    $("alertTitle").textContent = "Penggunaan listrik normal";
+    $("alertMessage").textContent =
+      "Tidak ada lonjakan atau daya melewati ambang batas.";
+    return;
+  }
+
+  const isLimit = type === "LIMIT";
+
+  banner.className =
+    isLimit ? "alert danger" : "alert warning";
+
+  $("alertIcon").textContent =
+    isLimit ? "⛔" : "⚠️";
+
+  $("alertTitle").textContent =
+    isLimit ? "Daya melewati batas!" :
+              "Lonjakan daya terdeteksi!";
+
+  $("alertMessage").textContent = message;
+
+  const id = Number(data.alertId || 0);
+
+  if (id > 0 && id !== lastAlertId) {
+    addAlertLog(message, type);
+
+    showNotification(
+      isLimit ?
+        "WattWise: Batas daya terlampaui" :
+        "WattWise: Lonjakan daya",
+      message
+    );
+
+    lastAlertId = id;
+  }
+}
+
+// ========================================
+// SIMPAN RIWAYAT HISTORIS
+// ========================================
+
+function addHistory(power) {
+  const now = Date.now();
+
+  // Simpan tiap 5 detik
+  if (now - lastHistoryTime < 5000) return;
+
+  lastHistoryTime = now;
+
+  historyData.push({
+    timestamp: now,
+    power: power,
+    energy: monthlyEnergy
+  });
+
+  if (historyData.length > 1000) {
+    historyData = historyData.slice(-1000);
+  }
+
+  localStorage.setItem(
+    HISTORY_KEY,
+    JSON.stringify(historyData)
+  );
+
+  drawChart();
+}
+
+// ========================================
+// GAMBAR GRAFIK
+// ========================================
+
+function drawChart() {
+  const canvas = $("powerChart");
+  const rect = canvas.getBoundingClientRect();
+
+  const ratio = window.devicePixelRatio || 1;
+
+  canvas.width = Math.max(1, rect.width * ratio);
+  canvas.height = 260 * ratio;
+
+  const ctx = canvas.getContext("2d");
+
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+  const width = rect.width;
+  const height = 260;
+
+  const left = 48;
+  const right = 12;
+  const top = 15;
+  const bottom = 30;
+
+  const chartWidth = width - left - right;
+  const chartHeight = height - top - bottom;
+
+  ctx.clearRect(0, 0, width, height);
+
+  ctx.strokeStyle = "#e2e8f0";
+  ctx.fillStyle = "#64748b";
+  ctx.font = "11px Arial";
+
+  for (let i = 0; i <= 4; i++) {
+    const y = top + chartHeight * i / 4;
+
+    ctx.beginPath();
+    ctx.moveTo(left, y);
+    ctx.lineTo(width - right, y);
+    ctx.stroke();
+  }
+
+  const recent = historyData.slice(-40);
+
+  if (recent.length < 2) {
+    ctx.fillText(
+      "Menunggu data historis...",
+      left + 10,
+      top + 25
+    );
+
+    $("averagePower").textContent = "0 W";
+    $("peakPower").textContent = "0 W";
+    $("sampleCount").textContent = historyData.length;
+
+    return;
+  }
+
+  const values = recent.map(x => Number(x.power) || 0);
+
+  const peak = Math.max(...values);
+
+  const average =
+    values.reduce((a,b) => a+b, 0) / values.length;
+
+  const maxScale = Math.max(200, peak * 1.15);
+
+  ctx.fillText(Math.round(maxScale) + " W", 3, top + 5);
+  ctx.fillText("0 W", 12, height - bottom);
+
+  ctx.beginPath();
+  ctx.strokeStyle = "#2474bd";
+  ctx.lineWidth = 2.5;
+
+  values.forEach((value, index) => {
+    const x =
+      left + (index / (values.length - 1)) * chartWidth;
+
+    const y =
+      top + chartHeight -
+      (value / maxScale) * chartHeight;
+
+    if (index === 0) {
+      ctx.moveTo(x, y);
+    } else {
+      ctx.lineTo(x, y);
+    }
+  });
+
+  ctx.stroke();
+
+  $("averagePower").textContent =
+    average.toFixed(0) + " W";
+
+  $("peakPower").textContent =
+    peak.toFixed(0) + " W";
+
+  $("sampleCount").textContent =
+    historyData.length;
+}
+
+// ========================================
+// TERIMA DATA ESP32
+// ========================================
+
+client.on("message", function(topic, payload) {
+  if (topic !== TELEMETRY_TOPIC) return;
+
+  let data;
+
+  try {
+    data = JSON.parse(payload.toString());
+  } catch(error) {
+    console.log("JSON tidak valid:", error);
+    return;
+  }
+
+  const power = Number(data.power || 0);
+
+  $("power").textContent = power.toFixed(1);
+  $("voltage").textContent =
+    Number(data.voltage || 0).toFixed(1);
+
+  $("current").textContent =
+    Number(data.current || 0).toFixed(3);
+
+  updateEnergy(Number(data.energyKWh || 0));
+
+  $("energy").textContent =
+    monthlyEnergy.toFixed(4);
+
+  $("limitDisplay").textContent =
+    Number(data.limitW || powerLimit) + " W";
+
+  updateBudget();
+  updateAlarm(data);
+  addHistory(power);
+});
+
+// ========================================
+// INISIALISASI DASHBOARD
+// ========================================
+
+loadSettings();
+updateBudget();
+drawChart();
+
+window.addEventListener("resize", drawChart);
+
+if ("Notification" in window) {
+  if (Notification.permission === "granted") {
+    $("notificationStatus").textContent =
+      "Notifikasi browser sudah diizinkan.";
+  }
+}
+
+</script>
+</body>
+</html>
