@@ -496,6 +496,7 @@ const RESET_TOPIC = TOPIC_BASE + "/cmd/mcb_reset";
 
 const $ = id => document.getElementById(id);
 
+
 // =====================================
 // SETTINGS
 // =====================================
@@ -505,42 +506,29 @@ const getSaved = (key, fallback) => {
   return value === null ? fallback : Number(value);
 };
 
+// Pengaturan tetap disimpan
 let budget = getSaved("ww_budget", 150000);
 let tariff = getSaved("ww_tariff", 1500);
 let powerLimit = getSaved("ww_limit", 1000);
 let capacity = getSaved("ww_capacity", 1300);
 
-let monthlyEnergy = getSaved("ww_energy", 0);
+// HAPUS DATA ENERGI DAN GRAFIK LAMA
+localStorage.removeItem("ww_energy");
+localStorage.removeItem("ww_history");
 
+// Setiap dashboard dibuka, mulai dari nol
+let monthlyEnergy = 0;
 let lastDeviceEnergy = null;
+
 let lastMonth = new Date().getMonth();
 let lastHistoryTime = 0;
 let lastAlertId = 0;
 
 let mcbTripped = false;
 
+// Grafik dimulai kosong
 let historyData = [];
 
-try {
-  historyData = JSON.parse(
-    localStorage.getItem("ww_history") || "[]"
-  );
-
-  if (!Array.isArray(historyData)) historyData = [];
-} catch(e) {
-  historyData = [];
-}
-
-// =====================================
-// FORMAT RUPIAH
-// =====================================
-
-function rupiah(value) {
-  return "Rp" +
-    Math.max(0, value).toLocaleString("id-ID", {
-      maximumFractionDigits: 0
-    });
-}
 
 // =====================================
 // MQTT CONNECTION
