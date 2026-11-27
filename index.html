@@ -497,7 +497,6 @@ const RESET_TOPIC = TOPIC_BASE + "/cmd/mcb_reset";
 const $ = id => document.getElementById(id);
 
 
-
 // =====================================
 // SETTINGS
 // =====================================
@@ -507,39 +506,22 @@ const getSaved = (key, fallback) => {
   return value === null ? fallback : Number(value);
 };
 
-// Pengaturan tetap disimpan
 let budget = getSaved("ww_budget", 150000);
 let tariff = getSaved("ww_tariff", 1500);
 let powerLimit = getSaved("ww_limit", 1000);
 let capacity = getSaved("ww_capacity", 1300);
-
-// Hanya reset data energi akumulasi
-localStorage.removeItem("ww_energy");
-
-let monthlyEnergy = 0;
+let monthlyEnergy = getSaved("ww_energy", 0);
 let lastDeviceEnergy = null;
-
 let lastMonth = new Date().getMonth();
 let lastHistoryTime = 0;
 let lastAlertId = 0;
-
 let mcbTripped = false;
-
-// Riwayat grafik tetap dipertahankan
 let historyData = [];
 
 try {
-  historyData = JSON.parse(
-    localStorage.getItem("ww_history") || "[]"
-  );
-
-  if (!Array.isArray(historyData)) {
-    historyData = [];
-  }
-} catch(e) {
-  historyData = [];
-}
-
+ historyData = JSON.parse(localStorage.getItem("ww_history") || "[]");
+ if (!Array.isArray(historyData)) historyData = [];
+} catch(e) { historyData = []; }
 
 
 // =====================================
@@ -577,6 +559,7 @@ client.on("reconnect", function() {
 client.on("error", function(error) {
   console.log("MQTT error:", error);
 });
+
 
 // =====================================
 // LOAD SETTINGS
@@ -654,6 +637,7 @@ function saveCapacity() {
   alert("Kapasitas simulasi berhasil dikirim.");
 }
 
+
 // =====================================
 // SIMULASI RESET MCB
 // =====================================
@@ -678,6 +662,7 @@ function resetMCB() {
 
   client.publish(RESET_TOPIC, "RESET");
 }
+
 
 // =====================================
 // ENERGI DAN ANGGARAN
@@ -746,6 +731,7 @@ function updateBudget() {
   }
 }
 
+
 // =====================================
 // NOTIFIKASI BROWSER
 // =====================================
@@ -781,6 +767,7 @@ function showNotification(title, message) {
   }
 }
 
+
 // =====================================
 // LOG PERINGATAN
 // =====================================
@@ -815,6 +802,7 @@ function addAlertLog(message, type) {
     list.lastElementChild.remove();
   }
 }
+
 
 // =====================================
 // STATUS MCB DAN PERINGATAN
@@ -893,6 +881,7 @@ function updateStatus(data) {
   }
 }
 
+
 // =====================================
 // RIWAYAT DAYA
 // =====================================
@@ -920,6 +909,7 @@ function addHistory(power) {
 
   drawChart();
 }
+
 
 // =====================================
 // GRAFIK
@@ -1021,6 +1011,7 @@ function drawChart() {
     historyData.length;
 }
 
+
 // =====================================
 // DATA DARI ESP32
 // =====================================
@@ -1055,6 +1046,7 @@ client.on("message",function(topic,payload) {
   updateStatus(data);
   addHistory(Number(data.power || 0));
 });
+
 
 // =====================================
 // INITIALIZATION
