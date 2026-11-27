@@ -497,6 +497,7 @@ const RESET_TOPIC = TOPIC_BASE + "/cmd/mcb_reset";
 const $ = id => document.getElementById(id);
 
 
+
 // =====================================
 // SETTINGS
 // =====================================
@@ -512,11 +513,9 @@ let tariff = getSaved("ww_tariff", 1500);
 let powerLimit = getSaved("ww_limit", 1000);
 let capacity = getSaved("ww_capacity", 1300);
 
-// HAPUS DATA ENERGI DAN GRAFIK LAMA
+// Hanya reset data energi akumulasi
 localStorage.removeItem("ww_energy");
-localStorage.removeItem("ww_history");
 
-// Setiap dashboard dibuka, mulai dari nol
 let monthlyEnergy = 0;
 let lastDeviceEnergy = null;
 
@@ -526,8 +525,21 @@ let lastAlertId = 0;
 
 let mcbTripped = false;
 
-// Grafik dimulai kosong
+// Riwayat grafik tetap dipertahankan
 let historyData = [];
+
+try {
+  historyData = JSON.parse(
+    localStorage.getItem("ww_history") || "[]"
+  );
+
+  if (!Array.isArray(historyData)) {
+    historyData = [];
+  }
+} catch(e) {
+  historyData = [];
+}
+
 
 
 // =====================================
