@@ -756,7 +756,7 @@ function updateStatus(data) {
 
 function addHistory(power) {
   const now = Date.now();
-  if (now - lastHistoryTime < 5000) return;
+  if (now - lastHistoryTime < 1000) return;
   lastHistoryTime = now;
 
   historyData.push({
